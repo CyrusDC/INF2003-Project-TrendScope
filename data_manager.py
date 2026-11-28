@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import pandas as pd
 import psycopg2
 import pymongo
+from psycopg2.extras import execute_values
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -11,33 +12,78 @@ load_dotenv()
 
 # One upsert call per table. Single inserts and bulk uploads share these, so the
 # parameter names are the column names that the validators in LogicManager return.
-UPSERT_SQL = {
-    "Category": """
-        SELECT public.upsert_category(%(category_id)s::integer, %(category_name)s::text);
-    """,
-    "Channel": """
-        SELECT public.upsert_channel(%(channel_id)s::integer, %(channel_title)s::text);
-    """,
-    "Country": """
-        SELECT public.upsert_country(%(country_code)s::text, %(country_name)s::text);
-    """,
-    "Video": """
+# Batch upsert templates: execute_values expands VALUES %s into a single SQL statement
+# so both 1-row inserts and multi-row CSV/JSON uploads execute in 1 network round trip.
+BATCH_UPSERT_CONFIG = {
+    "Category": (
+        """
+        SELECT public.upsert_category(v.category_id::integer, v.category_name::text)
+        FROM (VALUES %s) AS v(category_id, category_name);
+        """,
+        lambda r: (r["category_id"], r["category_name"]),
+    ),
+    "Channel": (
+        """
+        SELECT public.upsert_channel(v.channel_id::integer, v.channel_title::text)
+        FROM (VALUES %s) AS v(channel_id, channel_title);
+        """,
+        lambda r: (r["channel_id"], r["channel_title"]),
+    ),
+    "Country": (
+        """
+        SELECT public.upsert_country(v.country_code::text, v.country_name::text)
+        FROM (VALUES %s) AS v(country_code, country_name);
+        """,
+        lambda r: (r["country_code"], r["country_name"]),
+    ),
+    "Video": (
+        """
         SELECT public.upsert_video(
-            %(video_id)s::text, %(title)s::text, %(publish_time)s::timestamptz,
-            %(tag_count)s::integer, %(channel_id)s::integer, %(category_id)s::integer);
-    """,
-    "Channel Stats": """
+            v.video_id::text, v.title::text, v.publish_time::timestamptz,
+            v.tag_count::integer, v.channel_id::integer, v.category_id::integer
+        )
+        FROM (VALUES %s) AS v(video_id, title, publish_time, tag_count, channel_id, category_id);
+        """,
+        lambda r: (
+            r["video_id"], r["title"], r["publish_time"],
+            r["tag_count"], r["channel_id"], r["category_id"],
+        ),
+    ),
+    "Channel Stats": (
+        """
         SELECT public.upsert_channel_stats(
-            %(channel_id)s::integer, %(country_code)s::text, %(subscriber)s::bigint,
-            %(video_views)s::bigint, %(uploads)s::integer, %(created_date)s::date,
-            %(video_views_last_30_days)s::bigint, %(subscribers_last_30_days)s::bigint);
-    """,
-    "Trending Record": """
+            v.channel_id::integer, v.country_code::text, v.subscriber::bigint,
+            v.video_views::bigint, v.uploads::integer, v.created_date::date,
+            v.video_views_last_30_days::bigint, v.subscribers_last_30_days::bigint
+        )
+        FROM (VALUES %s) AS v(
+            channel_id, country_code, subscriber, video_views,
+            uploads, created_date, video_views_last_30_days, subscribers_last_30_days
+        );
+        """,
+        lambda r: (
+            r["channel_id"], r["country_code"], r["subscriber"], r["video_views"],
+            r["uploads"], r["created_date"], r["video_views_last_30_days"],
+            r["subscribers_last_30_days"],
+        ),
+    ),
+    "Trending Record": (
+        """
         SELECT public.upsert_trending_record(
-            %(record_id)s::integer, %(video_id)s::text, %(country_code)s::text,
-            %(trending_date)s::date, %(views)s::bigint, %(likes)s::bigint,
-            %(dislikes)s::bigint, %(comment_count)s::bigint);
-    """,
+            v.record_id::integer, v.video_id::text, v.country_code::text,
+            v.trending_date::date, v.views::bigint, v.likes::bigint,
+            v.dislikes::bigint, v.comment_count::bigint
+        )
+        FROM (VALUES %s) AS v(
+            record_id, video_id, country_code, trending_date,
+            views, likes, dislikes, comment_count
+        );
+        """,
+        lambda r: (
+            r["record_id"], r["video_id"], r["country_code"], r["trending_date"],
+            r["views"], r["likes"], r["dislikes"], r["comment_count"],
+        ),
+    ),
 }
 
 READ_SQL = {
@@ -195,18 +241,18 @@ class DataManager:
 
     @classmethod
     def upsert_postgres(cls, table, records):
-        """Upsert a list of validated records and return how many were written.
-
-        The whole list is one transaction, so a bad row in a bulk upload
-        rolls back every row before it as well.
-        """
-        if table not in UPSERT_SQL:
+        """Upsert validated records in a single round trip and one atomic transaction."""
+        if table not in BATCH_UPSERT_CONFIG:
             raise ValueError(f"Bulk import not supported for {table}")
+        if not records:
+            return 0
+
+        sql, row_mapper = BATCH_UPSERT_CONFIG[table]
+        rows = [row_mapper(r) for r in records]
 
         with cls._pg_cursor(commit=True) as cur:
-            for record in records:
-                cur.execute(UPSERT_SQL[table], record)
-        return len(records)
+            execute_values(cur, sql, rows, page_size=len(rows))
+        return len(rows)
 
     @classmethod
     def read_record(cls, table, key):
