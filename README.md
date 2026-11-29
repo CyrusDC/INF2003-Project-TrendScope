@@ -1,40 +1,76 @@
-## 🚀 TrendScope: Polyglot Persistence Analytics Platform
-Application Overview
-TrendScope is an advanced, full-stack database application designed to analyze and surface real-time insights from multi-region trending video statistics. By adopting a polyglot persistence architecture, TrendScope strategically separates its workload across two distinct database engines—leveraging a relational model for structured entity mapping and a non-relational document store for high-volume time-series metrics and nested attributes.
+# TrendScope: YouTube Trending Analytics
 
-Key Features & Database Architecture
-TrendScope splits its business logic across a Python Flask backend and an interactive Streamlit graphical interface, routing operations to the database best optimized for the task:
+INF2003 Database Systems, Group 058 (Singapore Institute of Technology)
 
-1. Relational Backend (PostgreSQL / AWS)
-Purpose: Manages rigid core entities, strict foreign key constraints, and normalized relationships.
+TrendScope is a Flask web app for exploring YouTube trending-video data. It uses two databases, each for the job it suits best:
 
-Schema Design: Features an Entity-Relationship (ER) model encompassing 1-to-Many (1:N) and Many-to-Many (M:N) connections across Channels, Categories, Videos, and Trending Regions.
+- **PostgreSQL (AWS RDS)** stores the structured, related data: channels, categories, videos and their trending records.
+- **MongoDB Atlas** stores the flexible, nested revenue documents and runs analytics with aggregation pipelines.
 
-Advanced Features: Utilizes complex SQL views, aggregate functions, and window operations to calculate channel performance rankings, category view distributions, and cross-region trends.
+## Features
 
-2. Non-Relational Backend (MongoDB Atlas / NoSQL)
-Purpose: Handles flexible, high-volume unstructured monetization logs, nested country performance arrays, and fluctuating daily attributes.
+**Relational (PostgreSQL)**
+- Normalised schema (BCNF) with primary and foreign keys: one channel has many videos, one category has many videos, and one video has many trending records.
+- Admin-only CRUD for videos.
+- Fast keyword search on video titles, using a GIN trigram index (`pg_trgm`).
+- Analytical SQL queries for the dashboard (aggregates, grouping and joins).
 
-Schema Design: Document-oriented BSON schema storing nested sub-documents and dynamic metrics without rigid column constraints.
+**Non-relational (MongoDB)**
+- A revenue collection checked by a `$jsonSchema` validator.
+- CRUD on revenue documents.
+- Aggregation pipelines (`$unwind`, `$group`, `$sum`, `$avg`) that summarise estimated revenue by country and by video.
 
-Advanced Features: Implements complex MongoDB Aggregation Pipelines ($unwind, $group, $sum, $avg) to execute real-time analytical queries:
+**Security**
+- Two roles, viewer and admin, checked on every protected page. Viewers cannot reach the CRUD pages, even by typing the URL.
+- All credentials are kept in a `.env` file that is excluded from Git.
+- Both database connections are encrypted with TLS (`sslmode="require"` for PostgreSQL, and `tls=True` with `mongodb+srv` for MongoDB).
 
-Global Ad Revenue Analysis: Dynamically unpacks and aggregates estimated ad revenues grouped by country code (country_code).
+**Performance**
+- `benchmark.py` compares PostgreSQL and MongoDB on equivalent operations and saves the results as a chart.
 
-Creator Tier Evaluation: Evaluates whether larger channels (creator_tier: large, medium, small) command a higher financial return through statistical grouping.
+## Project structure
 
-Category & Content Breakdown: Provides rapid document filtering and breakdown metrics across various content classifications.
+```
+app.py              Flask routes and login/role checks
+logic_manager.py    Business logic and queries
+data_manager.py     Database connections (PostgreSQL + MongoDB, TLS)
+benchmark.py        PostgreSQL vs MongoDB benchmark
+check_tls.py        Confirms both connections are encrypted
+templates/          HTML pages (Jinja2)
+static/js/          Front-end scripts
+```
 
-3. Interactive Presentation Layer (Streamlit & Flask REST API)
-A clean, user-friendly graphical interface built with Streamlit that communicates asynchronously with the Flask backend via HTTP requests using Python's requests library.
+## Setup
 
-Eliminates the need for manual SQL/NoSQL command-line queries, providing a seamless dashboard experience with instant data visualization tables.
+1. Install Python 3.10 or later, then install the dependencies:
+   ```
+   pip install -r requirements.txt
+   ```
+2. Create a `.env` file in the project folder:
+   ```
+   PG_HOST=your-rds-endpoint
+   PG_PORT=5432
+   PG_DBNAME=youtube_db
+   PG_USER=your-user
+   PG_PASSWORD=your-password
+   MONGO_URI=mongodb+srv://user:password@cluster.mongodb.net/
+   MONGO_DB=youtube_db
+   SECRET_KEY=any-long-random-string
+   ADMIN_USERNAME=admin
+   ADMIN_PASSWORD=choose-a-password
+   VIEWER_USERNAME=viewer
+   VIEWER_PASSWORD=choose-a-password
+   ```
+3. Run the app:
+   ```
+   python app.py
+   ```
+   Then open http://127.0.0.1:5000 and log in as either the admin or the viewer.
 
-Tech Stack
-Frontend: Streamlit, Pandas, Python
+Optional:
+- `python check_tls.py` prints the TLS version and cipher used by each database connection.
+- `python benchmark.py` runs the performance comparison.
 
-Backend API: Python Flask, Pymongo, Psycopg2, Python-Dotenv
+## Tech stack
 
-Databases: PostgreSQL (Relational), MongoDB Atlas / Document Store (NoSQL)
-
-Infrastructure & Version Control: Docker / Docker Compose (for local container fallback), Git & GitHub
+Python, Flask, Jinja2, psycopg2, PyMongo, pandas, matplotlib, python-dotenv, PostgreSQL (AWS RDS), MongoDB Atlas, Git and GitHub.
