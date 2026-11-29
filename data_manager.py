@@ -86,6 +86,7 @@ BATCH_UPSERT_CONFIG = {
     ),
 }
 
+#Maps each table to the corresponding postgres read function
 READ_SQL = {
     "Category": "SELECT * FROM read_category(%s);",
     "Channel": "SELECT * FROM read_channel(%s);",
@@ -132,8 +133,8 @@ COLUMN_LABELS = {
     "likes_per_dislike": "Likes Per Dislike",
 }
 
-# A video's ad revenue is the sum of its per-country estimates. Sponsorship is stored
-# once in the summary and is missing for videos without a sponsor.
+# A video ad revenue is the sum of its per-country estimates Sponsorship is stored
+# once in the summary and is missing for videos without a sponsor
 AD_REVENUE = {"$sum": "$revenue_by_country.estimated_gross_usd"}
 SPONSORSHIP = {"$ifNull": ["$revenue_summary.total_sponsorship_usd", 0]}
 
@@ -157,7 +158,7 @@ class DataManager:
     @classmethod
     def get_mongo_collection(cls, collection_name="revenue"):
         # MongoClient keeps its own connection pool, so we create it once and reuse it
-        # instead of doing a new handshake with Atlas on every query.
+        # instead of doing a new handshake with Atlas on every query
         if cls._mongo_client is None:
             cls._mongo_client = pymongo.MongoClient(os.getenv("MONGO_URI"), tls=True)
         db = cls._mongo_client[os.getenv("MONGO_DB", "youtube_nosql")]
@@ -192,7 +193,7 @@ class DataManager:
             return pd.DataFrame.from_records(cur.fetchall(), columns=columns, coerce_float=True)
 
     # PostgreSQL: dashboard and search
-
+    #calling the functions created in postgres
     @classmethod
     def fetch_analytical_view(cls, view_name):
         if view_name not in ANALYTICAL_VIEWS:
@@ -203,6 +204,8 @@ class DataManager:
         df = df.drop(columns=["channel_id", "video_id"], errors="ignore")
         return df.rename(columns=COLUMN_LABELS)
 
+    # Retrieves available categories and countries from PostgreSQL
+    # this is for the dropdown menu in the search
     @classmethod
     def get_filter_dropdown_options(cls):
         with cls._pg_cursor() as cur:
@@ -211,7 +214,8 @@ class DataManager:
             cur.execute("SELECT country_code, country_name FROM public.get_country_options();")
             countries = [{"country_code": code, "country_name": name} for code, name in cur.fetchall()]
         return categories, countries
-
+    # Retrieves trending videos based on the user selected search filters
+    #calling the funtion created in postgres
     @classmethod
     def explore_trending_videos(cls, keyword=None, country=None, category_id=None,
                                 start_date=None, end_date=None):
