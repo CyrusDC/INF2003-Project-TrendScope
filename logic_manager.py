@@ -53,7 +53,6 @@ class LogicManager:
 
     # Validators. Each returns (True, cleaned_record) or (False, error_message).
     # They take either a submitted form or one row of an uploaded file.
-
     @staticmethod
     def validate_category(data):
         try:
@@ -68,6 +67,11 @@ class LogicManager:
             return False, "Category Name must be 1 to 100 characters."
         return True, {"category_id": category_id, "category_name": name}
 
+#Validation checks are all similar
+#Retrieve, the data then clean and typecast the datatype to the type in database
+#Strip() to removeleading and trailing whitespace, upper to convert data to Uppercase
+#Use try and except to handle invalid data types and if statements to check constraint
+#False is return when an error message , true with valid data
     @staticmethod
     def validate_channel(data):
         try:
@@ -228,6 +232,7 @@ class LogicManager:
         except Exception as e:
             return False, f"Validation error: {e}"
 
+#this is to map each table name to its corresponding validation function
     @classmethod
     def _validators(cls):
         return {
@@ -239,7 +244,8 @@ class LogicManager:
             "Trending Record": cls.validate_trending_record,
             "Revenue Record": cls.validate_revenue_record,
         }
-
+#determines which database to save the records to
+#revenue records go to Mongo, else go to Postgres
     @staticmethod
     def _save(table, records):
         # Revenue documents live in MongoDB, every other table is in PostgreSQL
@@ -269,14 +275,14 @@ class LogicManager:
             return False, f"Database operation failure: {message}"
 
         return True, SAVED_LABELS[table].format(**result) + " saved/overwritten successfully."
-
+#Handles bulk insertion for both Databases
     @classmethod
     def execute_bulk_insert(cls, table, file_obj):
         """Validate every row of an uploaded CSV or JSON file, then upsert them all together."""
         validator = cls._validators().get(table)
         if validator is None:
             return False, f"Unsupported table '{table}' for bulk insert."
-
+#check if csv or json file
         filename = file_obj.filename.lower()
         try:
             if filename.endswith(".csv"):
@@ -310,7 +316,7 @@ class LogicManager:
             return True, f"Successfully processed/overwrote {count} record(s) in PostgreSQL."
         except Exception as e:
             return False, f"Bulk import error: {e}"
-
+# cleans and converts the primary key based on the selected table.
     @staticmethod
     def _clean_key(table, identifier):
         """Convert a typed-in primary key to the form the table expects."""
@@ -326,7 +332,7 @@ class LogicManager:
         if table == "Country":
             return identifier.upper()
         return identifier
-
+#recieve a specific record using the primary key
     @classmethod
     def read_record(cls, table, identifier):
         if table not in READ_SQL:
@@ -430,37 +436,42 @@ class LogicManager:
             if "category_id" in row:
                 row["category_name"] = category_map.get(row["category_id"], f"Category {row['category_id']}")
         return rows
-
+    # Standardises the creator tier and if invalid set to large
     @classmethod
     def clean_tier(cls, tier):
         tier = str(tier or "").strip().lower()
         return tier if tier in cls.TIER_ORDER else "large"
 
+    # Retrieves revenue records based on the selected creator tier
+    # and adds the corresponding names from PostgreSQL.
     @classmethod
     def filter_by_creator_tier(cls, tier="large"):
         rows = DataManager.filter_by_creator_tier(cls.clean_tier(tier))
         return cls._add_names(rows) if rows else rows
-
+    
+    # Retrieves total estimated revenue grouped by country from MongoDB
     @staticmethod
     def aggregate_revenue_by_country():
         return DataManager.aggregate_revenue_by_country()
-
+    # Retrieves the number of revenue documents in each category
     @classmethod
     def aggregate_category_breakdown(cls):
         rows = DataManager.aggregate_category_breakdown()
+        #match category IDs with category name from POSTgres
         try:
             cls._add_names(rows)
         except Exception:
             # Without PostgreSQL the page still works and shows "Category <id>" instead of the name
             pass
         return rows
-
+    # Retrieves revenue statistics for comparison across creator tiers
     @staticmethod
     def compare_creator_tiers():
         return DataManager.compare_creator_tiers()
 
     @staticmethod
     def get_copyright_claims_summary(policy_filter=None, outcome_filter=None):
+        # Ignore filters if no specific option is selected
         policy = None if policy_filter in (None, "", "all") else policy_filter
         outcome = None if outcome_filter in (None, "", "all") else outcome_filter
         rows = DataManager.get_copyright_claims_summary(policy, DISPUTE_OUTCOMES.get(outcome, outcome))
@@ -472,7 +483,7 @@ class LogicManager:
             row["dispute_outcomes"] = sorted(short_labels.get(o, o) for o in outcomes)
             row["policies"] = sorted(row.get("policies", []))
         return rows
-
+    # Retrieves detailed revenue information for a selected video
     @staticmethod
     def get_video_stats_by_id(video_id):
         video_id = str(video_id or "").strip()
