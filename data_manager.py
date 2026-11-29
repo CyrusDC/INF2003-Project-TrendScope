@@ -286,14 +286,14 @@ class DataManager:
     # MongoDB: revenue analytics
 
     @classmethod
-    def aggregate_revenue_by_country(cls):
+    def aggregate_revenue_by_country(cls): 
         pipeline = [
             {"$unwind": "$revenue_by_country"},
-            {"$group": {
+            {"$group": { # sum revenue by country across all videos
                 "_id": "$revenue_by_country.country_code",
                 "total_estimated_revenue": {"$sum": "$revenue_by_country.estimated_gross_usd"},
             }},
-            {"$sort": {"total_estimated_revenue": -1}},
+            {"$sort": {"total_estimated_revenue": -1}}, # Rank countries by total revenue
             {"$project": {"_id": 0, "country_code": "$_id", "total_estimated_revenue": 1}},
         ]
         return list(cls.get_mongo_collection().aggregate(pipeline))
@@ -301,9 +301,9 @@ class DataManager:
     @classmethod
     def aggregate_category_breakdown(cls):
         pipeline = [
-            {"$group": {"_id": "$category_id", "total_videos": {"$sum": 1}}},
-            {"$sort": {"total_videos": -1}},
-            {"$project": {"_id": 0, "category_id": "$_id", "total_videos": 1}},
+            {"$group": {"_id": "$category_id", "total_videos": {"$sum": 1}}}, # Count videos in each category
+            {"$sort": {"total_videos": -1}}, # Sort from the largest category to the smallest
+            {"$project": {"_id": 0, "category_id": "$_id", "total_videos": 1}}, 
         ]
         return list(cls.get_mongo_collection().aggregate(pipeline))
 
@@ -326,7 +326,7 @@ class DataManager:
                 "sponsorship_revenue": SPONSORSHIP,
                 "total_video_revenue": {"$add": [AD_REVENUE, SPONSORSHIP]},
             }},
-            {"$sort": {"total_video_revenue": -1}},
+            {"$sort": {"total_video_revenue": -1}}, # Sort highest-earning videos first
         ]
         return list(cls.get_mongo_collection().aggregate(pipeline))
 
@@ -338,7 +338,7 @@ class DataManager:
                 "playback_rate": "$ads.monetized_playback_rate",
                 "video_revenue": AD_REVENUE,
             }},
-            {"$group": {
+            {"$group": { # group by tier and calculate totals and averages
                 "_id": "$creator_tier",
                 "total_videos": {"$sum": 1},
                 "total_tier_revenue": {"$sum": "$video_revenue"},
@@ -347,7 +347,7 @@ class DataManager:
                 # videos without ads have no playback rate and are skipped by $avg
                 "avg_playback_rate": {"$avg": "$playback_rate"},
             }},
-            {"$sort": {"total_tier_revenue": -1}},
+            {"$sort": {"total_tier_revenue": -1}}, # Rank tiers by total revenue earned
             {"$project": {
                 "_id": 0,
                 "creator_tier": "$_id",
@@ -364,9 +364,8 @@ class DataManager:
     def get_copyright_claims_summary(cls, policy=None, outcome=None):
         """Group copyright claims by claimant, optionally filtered by policy and dispute outcome."""
         pipeline = [
-            {"$match": {"copyright_claims": {"$exists": True, "$ne": []}}},
-            # claims are a nested array, so each claim becomes its own row first
-            {"$unwind": "$copyright_claims"},
+            {"$match": {"copyright_claims": {"$exists": True, "$ne": []}}}, # Skip videos that have no copyright claims
+            {"$unwind": "$copyright_claims"}, # claims are a nested array, so each claim becomes its own row first
         ]
 
         filters = {}
@@ -379,14 +378,14 @@ class DataManager:
             pipeline.append({"$match": filters})
 
         pipeline += [
-            {"$group": {
+            {"$group": { # Group by claimant
                 "_id": "$copyright_claims.claimant",
                 "total_claims": {"$sum": 1},
                 "policies": {"$addToSet": "$copyright_claims.policy"},
                 "dispute_outcomes": {"$addToSet": "$copyright_claims.dispute.outcome"},
                 "claimed_videos": {"$addToSet": "$video_id"},
             }},
-            {"$project": {
+            {"$project": { # Count unique affected videos
                 "_id": 0,
                 "claimant": "$_id",
                 "total_claims": 1,
@@ -394,7 +393,7 @@ class DataManager:
                 "dispute_outcomes": 1,
                 "video_count": {"$size": "$claimed_videos"},
             }},
-            {"$sort": {"total_claims": -1}},
+            {"$sort": {"total_claims": -1}}, # Show claimants with the most claims first
         ]
         return list(cls.get_mongo_collection().aggregate(pipeline))
 
@@ -409,7 +408,7 @@ class DataManager:
     def get_video_comparison_item(cls, video_id):
         """Revenue totals for one video, or None if it has no revenue document."""
         pipeline = [
-            {"$match": {"video_id": video_id}},
+            {"$match": {"video_id": video_id}}, # Find the specific video document
             {"$project": {
                 "_id": 0,
                 "video_id": 1,
